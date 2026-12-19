@@ -17,6 +17,12 @@ async def lifespan(app: FastAPI):
     configure_logging()
     settings = get_settings()
     configure_app_insights(settings.applicationinsights_connection_string)
+    if settings.demo_mode:
+        from app.core.demo import seed_sample_documents, seed_usage_history
+
+        loaded = await seed_sample_documents()
+        seed_usage_history()
+        print(f"Demo mode: no Azure services configured, using in-memory stand-ins ({loaded} sample documents loaded).")
     yield
 
 
@@ -38,8 +44,8 @@ def create_app() -> FastAPI:
     app.include_router(audit_api.router)
 
     @app.get("/health")
-    async def health() -> dict[str, str]:
-        return {"status": "ok"}
+    async def health() -> dict[str, object]:
+        return {"status": "ok", "demo": get_settings().demo_mode}
 
     return app
 

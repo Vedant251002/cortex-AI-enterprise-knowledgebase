@@ -39,7 +39,10 @@ ALLOWED_CONTENT_TYPES: dict[str, str] = {
 ALLOWED_EXTENSIONS = {"pdf", "docx", "png", "jpg", "jpeg", "txt"}
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # 20 MB
 
-_TOKEN_ENCODING = tiktoken.get_encoding("cl100k_base")
+try:
+    _TOKEN_ENCODING = tiktoken.get_encoding("cl100k_base")
+except Exception:  # pragma: no cover - offline: tiktoken downloads its encoding file on first use
+    _TOKEN_ENCODING = None
 
 
 class IngestionError(Exception):
@@ -51,6 +54,9 @@ def _extension_of(filename: str) -> str:
 
 
 def _count_tokens(text: str) -> int:
+    if _TOKEN_ENCODING is None:
+        # Rough fallback, same as rag.py: ~4 characters per token.
+        return max(1, len(text) // 4)
     return len(_TOKEN_ENCODING.encode(text, disallowed_special=()))
 
 
@@ -336,7 +342,7 @@ def _chunk_analyze_result(analyze_result: AnalyzeResult) -> list[_Chunk]:
 
         def flush(words: list[str], page_number: int) -> None:
             nonlocal chunk_index
-            text = " ".join(words).strip()
+            text = " ".join(words).replace(" \n\n ", "\n\n").strip()
             if not text:
                 return
             chunks.append(_Chunk(content=text, page_number=page_number, section_heading=heading, chunk_index=chunk_index))
@@ -345,7 +351,10 @@ def _chunk_analyze_result(analyze_result: AnalyzeResult) -> list[_Chunk]:
         for text, page in zip(paragraph_texts, paragraph_pages):
             if not buffer_words:
                 buffer_page = page
-            words = text.split(" ")
+            elif buffer_words[-1] != "\n\n":
+                # Keep paragraph boundaries visible in the chunk text.
+                buffer_words.append("\n\n")
+            words = " ".join(text.split()).split(" ")
             for word in words:
                 word_tokens = _count_tokens(word + " ")
                 if buffer_tokens + word_tokens > max_tokens and buffer_words:

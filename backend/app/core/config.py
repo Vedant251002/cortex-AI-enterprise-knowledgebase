@@ -1,11 +1,15 @@
 from functools import lru_cache
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    # Demo mode: in-memory stand-ins for every Azure service (app/core/demo.py). On when
+    # DEMO_MODE=true, or automatically when no Azure OpenAI endpoint is configured at all.
+    demo_mode: bool = False
 
     # Azure OpenAI
     azure_openai_endpoint: str
@@ -80,6 +84,22 @@ class Settings(BaseSettings):
     daily_token_quota_viewer: int | None = 20000
     quota_warning_threshold_pct: float = 0.8
 
+    @model_validator(mode="before")
+    @classmethod
+    def _demo_defaults(cls, data: object) -> object:
+        if not isinstance(data, dict):
+            return data
+        flag = str(data.get("demo_mode", "")).strip().lower()
+        if flag in ("", "none") and not data.get("azure_openai_endpoint"):
+            data["demo_mode"] = True
+        elif flag in ("1", "true", "yes", "on"):
+            data["demo_mode"] = True
+        if data.get("demo_mode") is True:
+            for name in _REQUIRED_AZURE_FIELDS:
+                data.setdefault(name, "demo")
+            data.setdefault("jwt_secret_key", "demo-mode-secret-not-for-production")
+        return data
+
     @field_validator(
         "daily_token_quota_admin", "daily_token_quota_analyst", "daily_token_quota_viewer", mode="before"
     )
@@ -93,7 +113,7 @@ class Settings(BaseSettings):
         return value
 
     def model_post_init(self, __context: object) -> None:
-        if not self.azure_key_vault_url:
+        if not self.azure_key_vault_url or self.demo_mode:
             return
         from app.core.keyvault import SECRET_NAME_MAP, resolve_secret
 
@@ -101,6 +121,22 @@ class Settings(BaseSettings):
             current_value = getattr(self, field_name)
             resolved = resolve_secret(self.azure_key_vault_url, secret_name, current_value)
             setattr(self, field_name, resolved)
+
+
+_REQUIRED_AZURE_FIELDS = (
+    "azure_openai_endpoint",
+    "azure_openai_api_key",
+    "azure_search_endpoint",
+    "azure_search_api_key",
+    "azure_docintel_endpoint",
+    "azure_docintel_api_key",
+    "azure_storage_account_name",
+    "azure_storage_account_key",
+    "azure_cosmos_endpoint",
+    "azure_cosmos_key",
+    "azure_content_safety_endpoint",
+    "azure_content_safety_key",
+)
 
 
 @lru_cache
