@@ -20,3 +20,4 @@ azure-identity==1.19.0
 azure-keyvault-secrets==4.8.0
 azure-monitor-opentelemetry==1.6.1
 setuptools<81  # azure-monitor-opentelemetry 1.6.1 still imports the deprecated pkg_resources API
+pypdf==5.1.0

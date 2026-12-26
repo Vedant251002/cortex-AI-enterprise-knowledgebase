@@ -27,6 +27,18 @@ from openai import AzureOpenAI
 from app.core.config import Settings, get_settings
 
 
+def _demo() -> bool:
+    return get_settings().demo_mode
+
+
+@lru_cache
+def _demo_cosmos(name: str):
+    from app.core.demo import FakeCosmosContainer
+
+    partition_keys = {"documents": "document_category"}
+    return FakeCosmosContainer(partition_keys.get(name, "user_id"))
+
+
 @lru_cache
 def get_credential() -> TokenCredential:
     from azure.identity import DefaultAzureCredential
@@ -46,6 +58,10 @@ def _key_or_credential(settings: Settings, key: str) -> AzureKeyCredential | Tok
 
 @lru_cache
 def get_openai_client() -> AzureOpenAI:
+    if _demo():
+        from app.core.demo import FakeOpenAI
+
+        return FakeOpenAI()  # type: ignore[return-value]
     settings = get_settings()
     if settings.azure_use_managed_identity:
         return AzureOpenAI(
@@ -64,6 +80,8 @@ def get_openai_client() -> AzureOpenAI:
 def get_embedding_client() -> AzureOpenAI:
     """Separate client for embedding calls - only differs from get_openai_client() when the
     embedding model's SKU has no quota on the main resource's region (see config.py)."""
+    if _demo():
+        return get_openai_client()
     settings = get_settings()
     endpoint = settings.azure_openai_embedding_endpoint or settings.azure_openai_endpoint
     if settings.azure_use_managed_identity:
@@ -81,6 +99,10 @@ def get_embedding_client() -> AzureOpenAI:
 
 @lru_cache
 def get_search_client() -> SearchClient:
+    if _demo():
+        from app.core.demo import FakeSearchClient
+
+        return FakeSearchClient()  # type: ignore[return-value]
     settings = get_settings()
     return SearchClient(
         endpoint=settings.azure_search_endpoint,
@@ -100,6 +122,10 @@ def get_search_index_client() -> SearchIndexClient:
 
 @lru_cache
 def get_document_intelligence_client() -> DocumentIntelligenceClient:
+    if _demo():
+        from app.core.demo import FakeDocumentIntelligence
+
+        return FakeDocumentIntelligence()  # type: ignore[return-value]
     settings = get_settings()
     return DocumentIntelligenceClient(
         endpoint=settings.azure_docintel_endpoint,
@@ -109,6 +135,10 @@ def get_document_intelligence_client() -> DocumentIntelligenceClient:
 
 @lru_cache
 def get_content_safety_client() -> ContentSafetyClient:
+    if _demo():
+        from app.core.demo import FakeContentSafety
+
+        return FakeContentSafety()  # type: ignore[return-value]
     settings = get_settings()
     return ContentSafetyClient(
         endpoint=settings.azure_content_safety_endpoint,
@@ -126,6 +156,10 @@ def get_blob_service_client() -> BlobServiceClient:
 
 @lru_cache
 def get_blob_container_client() -> ContainerClient:
+    if _demo():
+        from app.core.demo import FakeBlobContainer
+
+        return FakeBlobContainer()  # type: ignore[return-value]
     settings = get_settings()
     client = get_blob_service_client().get_container_client(settings.azure_storage_container_name)
     if not client.exists():
@@ -142,6 +176,8 @@ def get_cosmos_client() -> CosmosClient:
 
 @lru_cache
 def get_audit_container() -> ContainerProxy:
+    if _demo():
+        return _demo_cosmos("audit")
     settings = get_settings()
     db = get_cosmos_client().create_database_if_not_exists(settings.azure_cosmos_database_name)
     return db.create_container_if_not_exists(
@@ -152,6 +188,8 @@ def get_audit_container() -> ContainerProxy:
 
 @lru_cache
 def get_usage_container() -> ContainerProxy:
+    if _demo():
+        return _demo_cosmos("usage")
     settings = get_settings()
     db = get_cosmos_client().create_database_if_not_exists(settings.azure_cosmos_database_name)
     return db.create_container_if_not_exists(
@@ -168,6 +206,8 @@ def get_documents_container() -> ContainerProxy:
     real-time upload status polling needs its own container. Partitioned by document_category
     since RBAC-filtered listing (GET /documents) is the main query pattern.
     """
+    if _demo():
+        return _demo_cosmos("documents")
     settings = get_settings()
     db = get_cosmos_client().create_database_if_not_exists(settings.azure_cosmos_database_name)
     return db.create_container_if_not_exists(
